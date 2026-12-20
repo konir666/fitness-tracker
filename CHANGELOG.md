@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.2 – 20.12.2026
+- Fix: Nach einem Update konnten alte und neue Dateien gemischt werden (App in komischem Zustand). Dateien tragen jetzt die Version im Link und werden beim Update frisch geladen.
+
 ## 1.1.1 – 20.12.2026
 - Updates kommen schneller aufs Handy: App fragt beim Öffnen nach einer neuen Version und lädt sich dann einmal neu (vorher bis zu 10 Minuten Browsercache)
 
