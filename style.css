@@ -112,3 +112,5 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .session-bar .ghost { min-height: 44px; padding: 0 16px; }
 .day-head .sess-title { display: flex; flex-direction: column; }
 .day-head .sess-title small { color: var(--muted); font-weight: 400; font-size: 13px; }
+
+.version { text-align: center; color: var(--muted); font-size: 12px; padding: 8px 0; }
