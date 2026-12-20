@@ -77,7 +77,7 @@ function setsFor(exId) { return alive(data.sets).filter((s) => s.exerciseId === 
 const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
 const setupList = (setup) => (setup || []).filter((x) => x.name);
 const setupTags = (setup) => { const l = setupList(setup); return l.length ? l.map((x) => h('span', { class: 'tag' }, x.name + ' ', h('b', {}, x.value))) : [h('span', { class: 'none' }, 'Sitz, Arme … festlegen')]; };
-const sollText = (e) => `Soll ${e.target ?? 12}${e.targetWeight != null ? ' × ' + fmtNum(e.targetWeight) + ' kg' : ''}`;
+const sollText = (e) => `${e.targetSets ?? 3} × ${e.target ?? 12}${e.targetWeight != null ? ' · ' + fmtNum(e.targetWeight) + ' kg' : ''}`;
 const setupText = (setup) => setupList(setup).map((x) => `${x.name} ${x.value}`).join(' · ');
 
 function prefill() {
@@ -146,10 +146,11 @@ function renderTraining() {
   $('#pick-exercise').replaceChildren(h('small', {}, 'Übung'), ex ? ex.name : 'wählen');
   const today = ex ? sessionSets(sess.id).filter((s) => s.exerciseId === ex.id) : [];
   $('#t-title').textContent = ex ? ex.name : 'Übung wählen';
-  $('#t-kicker').textContent = ex ? `Satz ${today.length + 1}${dev ? ' · ' + dev.name : ''}` : 'Training';
+  const nSoll = ex?.targetSets ?? 3;
+  $('#t-kicker').textContent = !ex ? 'Training' : (today.length >= nSoll ? `Alle ${nSoll} Sätze geschafft` : `Satz ${today.length + 1} von ${nSoll}`) + (dev ? ' · ' + dev.name : '');
   const prev = ex && setsFor(ex.id).at(-1);
   const tw = ex?.targetWeight;
-  $('#target-hint').textContent = ex ? `· Soll ${ex.target ?? 12}` : '';
+  $('#target-hint').textContent = ex ? `· Soll ${nSoll} × ${ex.target ?? 12}` : '';
   $('#last-hint').textContent = [tw != null ? `· Soll ${fmtNum(tw)} kg` : '', prev ? `· zuletzt ${fmtNum(prev.weight)} kg × ${prev.reps}` : ''].filter(Boolean).join(' ');
   $('#setup-box').hidden = !ex;
   if (ex) {
@@ -180,12 +181,13 @@ $('#save-set').addEventListener('click', () => {
   data.sets.push(touch({
     id: uid(), ts: now(), sessionId: ui.sessionId, deviceId: ex.deviceId, exerciseId: ex.id,
     device: dev?.name ?? '', exercise: ex.name,
-    target: ex.target ?? 12, targetWeight: ex.targetWeight, reps: Math.round(num(reps.value)), weight: num(weight.value),
+    target: ex.target ?? 12, targetSets: ex.targetSets ?? 3, targetWeight: ex.targetWeight, reps: Math.round(num(reps.value)), weight: num(weight.value),
     setup: setupList(ex.setup).map((x) => ({ ...x })),
   }));
   saveData();
   if (navigator.vibrate) navigator.vibrate(30);
-  toast('Satz gespeichert');
+  const done = sessionSets(ui.sessionId).filter((s) => s.exerciseId === ex.id).length, nSoll = ex.targetSets ?? 3;
+  toast(done === nSoll ? `Übung geschafft: alle ${nSoll} Sätze` : `Satz ${done} von ${nSoll} gespeichert`);
   renderTraining();
 });
 
@@ -212,15 +214,16 @@ function pickExercise() {
   if (!byId(data.devices, ui.deviceId)) return pickDevice();
   const list = alive(data.exercises).filter((e) => e.deviceId === ui.deviceId).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const f = field('Neue Übung', { placeholder: 'z. B. Sitzend', autocomplete: 'off' });
-  const t = field('Soll-Wdh.', { type: 'number', inputmode: 'numeric', value: '12' });
-  const w = field('Soll-Gewicht (kg)', { type: 'number', inputmode: 'decimal', step: '0.5', placeholder: 'optional' });
+  const n = field('Sätze', { type: 'number', inputmode: 'numeric', value: '3' });
+  const t = field('Wdh.', { type: 'number', inputmode: 'numeric', value: '12' });
+  const w = field('kg', { type: 'number', inputmode: 'decimal', step: '0.5', placeholder: 'opt.' });
   openSheet('Übung wählen',
     list.map((e) => h('button', { class: 'opt' + (e.id === ui.exerciseId ? ' on' : ''), onclick: () => selectExercise(e.id) }, e.name, h('span', { class: 'sub' }, sollText(e)))),
-    f.el, h('div', { class: 'grid2' }, t.el, w.el),
+    f.el, h('div', { class: 'group-label' }, 'Soll'), h('div', { class: 'grid3' }, n.el, t.el, w.el),
     h('div', { class: 'note' }, 'Einstellungen wie Sitz oder Arme legst du danach unter „Übungen“ fest.'),
     h('button', { class: 'primary secondary', onclick: () => {
       const name = f.input.value.trim(); if (!name) return f.input.focus();
-      const e = touch({ id: uid(), deviceId: ui.deviceId, name, target: Math.round(num(t.input.value)) || 12, ...(w.input.value !== '' ? { targetWeight: num(w.input.value) } : {}) });
+      const e = touch({ id: uid(), deviceId: ui.deviceId, name, targetSets: Math.round(num(n.input.value)) || 3, target: Math.round(num(t.input.value)) || 12, ...(w.input.value !== '' ? { targetWeight: num(w.input.value) } : {}) });
       data.exercises.push(e); saveData(); selectExercise(e.id);
     } }, 'Übung anlegen'));
 }
@@ -315,15 +318,16 @@ function editDevice(d) {
 }
 function editExercise(e) {
   const f = field('Name', { value: e.name });
-  const t = field('Soll-Wdh.', { type: 'number', inputmode: 'numeric', value: e.target ?? 12 });
-  const w = field('Soll-Gewicht (kg)', { type: 'number', inputmode: 'decimal', step: '0.5', value: e.targetWeight ?? '', placeholder: 'optional' });
+  const n = field('Sätze', { type: 'number', inputmode: 'numeric', value: e.targetSets ?? 3 });
+  const t = field('Wdh.', { type: 'number', inputmode: 'numeric', value: e.target ?? 12 });
+  const w = field('kg', { type: 'number', inputmode: 'decimal', step: '0.5', value: e.targetWeight ?? '', placeholder: 'opt.' });
   const apply = () => {
-    const n = f.input.value.trim(); if (!n) { f.input.focus(); return false; }
-    e.name = n; e.target = Math.round(num(t.input.value)) || 12;
+    const nm = f.input.value.trim(); if (!nm) { f.input.focus(); return false; }
+    e.name = nm; e.targetSets = Math.max(1, Math.round(num(n.input.value)) || 3); e.target = Math.round(num(t.input.value)) || 12;
     if (w.input.value === '') delete e.targetWeight; else e.targetWeight = num(w.input.value);
     touch(e); saveData(); return true;
   };
-  openSheet('Übung bearbeiten', f.el, h('div', { class: 'grid2' }, t.el, w.el),
+  openSheet('Übung bearbeiten', f.el, h('div', { class: 'group-label' }, 'Soll'), h('div', { class: 'grid3' }, n.el, t.el, w.el),
     h('div', { class: 'group-label' }, 'Einstellung am Gerät'),
     h('button', { class: 'setup', onclick: () => { if (apply()) editSetup(e, () => editExercise(e)); } },
       h('span', { class: 'setup-vals' }, ...setupTags(e.setup)), h('span', { class: 'setup-edit' }, 'ändern')),

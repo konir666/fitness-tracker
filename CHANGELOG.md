@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 – 20.12.2026
+- Neu: Anzahl Soll-Sätze pro Übung (Standard 3), festgelegt unter „Übungen“
+- Training zeigt „Satz 2 von 3“ und meldet, wenn alle Sätze geschafft sind
+
 ## 1.1.2 – 20.12.2026
 - Fix: Nach einem Update konnten alte und neue Dateien gemischt werden (App in komischem Zustand). Dateien tragen jetzt die Version im Link und werden beim Update frisch geladen.
 
