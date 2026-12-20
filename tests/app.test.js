@@ -54,6 +54,7 @@ test('Training: starten, Sätze speichern, beenden, im Verlauf gruppiert', async
   const head = await page.$eval('#history-list .day-head', (e) => e.textContent);
   assert.match(head, /2 Sätze/);
   assert.match(head, /min/);
+  assert.equal(await page.$eval('#history-list .day-head', (e) => e.getAttribute('aria-expanded')), 'true', 'neuestes Training offen');
 
   const data = await page.evaluate(() => data);
   const sid = data.sessions[0].id;
@@ -164,6 +165,24 @@ test('App lädt offline aus dem Cache', async () => {
   await page.reload({ waitUntil: 'domcontentloaded' }); await wait(500);
   assert.ok(await visible(page, '#start-session'), 'Startbildschirm offline sichtbar');
   await page.setOfflineMode(false);
+});
+
+test('Verlauf: Trainings auf- und zuklappen, nur das neueste anfangs offen', async () => {
+  await open();
+  await page.evaluate(() => {
+    const mk = (id, sid, ts) => ({ id, sessionId: sid, ts, deviceId: 'd', exerciseId: 'e', device: 'B', exercise: 'S', target: 12, reps: 12, weight: 50 });
+    localStorage.setItem('ft-data', JSON.stringify({ version: 1, devices: [{ id: 'd', name: 'B' }], exercises: [{ id: 'e', deviceId: 'd', name: 'S', target: 12 }],
+      sessions: [{ id: 's1', startedAt: '2026-12-18T17:00:00Z', endedAt: '2026-12-18T18:00:00Z' }, { id: 's2', startedAt: '2026-12-19T17:00:00Z', endedAt: '2026-12-19T18:00:00Z' }],
+      sets: [mk('a', 's1', '2026-12-18T17:10:00Z'), mk('b', 's1', '2026-12-18T17:20:00Z'), mk('c', 's2', '2026-12-19T17:10:00Z')] }));
+  });
+  await page.reload({ waitUntil: 'networkidle0' });
+  await click(page, '.tabs button[data-view="history"]'); await wait(100);
+  const state = () => page.$$eval('#history-list .day', (d) => d.map((x) => [x.querySelector('.day-head').getAttribute('aria-expanded'), x.querySelectorAll('.item').length]));
+  assert.deepEqual(await state(), [['true', 1], ['false', 0]], 'neuestes offen, älteres zu');
+  await page.$$eval('#history-list .day-head', (h) => h[1].click()); await wait(50);
+  assert.deepEqual(await state(), [['true', 1], ['true', 2]], 'älteres aufgeklappt');
+  await page.$$eval('#history-list .day-head', (h) => h[0].click()); await wait(50);
+  assert.deepEqual(await state(), [['false', 0], ['true', 2]], 'neuestes zugeklappt');
 });
 
 test('Alte Daten ohne Trainings und Soll-Gewicht funktionieren weiter', async () => {

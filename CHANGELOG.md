@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.1 – 20.12.2026
+- Verlauf: Trainings lassen sich per Tipp auf- und zuklappen, nur das neueste ist anfangs offen
+
 ## 1.2.0 – 20.12.2026
 - Neu: Anzahl Soll-Sätze pro Übung (Standard 3), festgelegt unter „Übungen“
 - Training zeigt „Satz 2 von 3“ und meldet, wenn alle Sätze geschafft sind

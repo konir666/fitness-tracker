@@ -259,6 +259,8 @@ function editSetup(ex, after) {
 }
 
 /* ---------- Verlauf ---------- */
+// Auf-/zugeklappte Trainings im Verlauf (Standard: nur das neueste offen)
+const histOpen = new Map();
 function renderHistory() {
   const sets = alive(data.sets).sort((a, b) => b.ts.localeCompare(a.ts));
   const box = $('#history-list');
@@ -269,14 +271,17 @@ function renderHistory() {
     const k = s.sessionId && byId(data.sessions, s.sessionId) ? 's:' + s.sessionId : 'd:' + new Date(s.ts).toDateString();
     if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s);
   }
-  box.replaceChildren(...[...groups.entries()].map(([k, list]) => {
+  box.replaceChildren(...[...groups.entries()].map(([k, list], gi) => {
     const d = new Date(list[0].ts);
     const sess = k.startsWith('s:') ? byId(data.sessions, k.slice(2)) : null;
     const date = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
     const when = sess ? (sess.endedAt ? `${fmtTime(sess.startedAt)}–${fmtTime(sess.endedAt)} · ${fmtDur(new Date(sess.endedAt) - new Date(sess.startedAt))}` : `seit ${fmtTime(sess.startedAt)} · läuft`) : 'ohne Training';
-    return h('div', { class: 'day' },
-      h('div', { class: 'day-head' }, h('div', { class: 'sess-title' }, date, h('small', {}, when)), h('span', {}, `${nSets(list.length)} · ${fmtNum(volume(list))} kg`)),
-      list.map((s) => h('button', { class: 'item', onclick: () => editSet(s) },
+    const open = histOpen.has(k) ? histOpen.get(k) : gi === 0;
+    return h('div', { class: 'day' + (open ? ' open' : '') },
+      h('button', { class: 'day-head', 'aria-expanded': String(open), onclick: () => { histOpen.set(k, !open); renderHistory(); } },
+        h('div', { class: 'sess-title' }, date, h('small', {}, when)),
+        h('span', { class: 'day-sum' }, `${nSets(list.length)} · ${fmtNum(volume(list))} kg`, h('span', { class: 'chev', 'aria-hidden': 'true' }, '›'))),
+      !open ? null : list.map((s) => h('button', { class: 'item', onclick: () => editSet(s) },
         h('div', {}, `${s.device ? s.device + ' · ' : ''}${s.exercise}`, h('div', { class: 'sub' }, new Date(s.ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + (setupText(s.setup) ? ' · ' + setupText(s.setup) : ''))),
         h('div', { class: 'val' + (s.reps < s.target ? ' miss' : '') }, `${s.reps}/${s.target} × ${fmtNum(s.weight)} kg`))));
   }));
