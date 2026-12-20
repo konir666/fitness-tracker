@@ -71,20 +71,21 @@ function field(label, attrs) {
 }
 
 /* ---------- Training ---------- */
-const reps = $('#reps'), target = $('#target'), weight = $('#weight');
+const reps = $('#reps'), weight = $('#weight');
 
 function setsFor(exId) { return alive(data.sets).filter((s) => s.exerciseId === exId).sort((a, b) => a.ts.localeCompare(b.ts)); }
 const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
 const setupList = (setup) => (setup || []).filter((x) => x.name);
+const setupTags = (setup) => { const l = setupList(setup); return l.length ? l.map((x) => h('span', { class: 'tag' }, x.name + ' ', h('b', {}, x.value))) : [h('span', { class: 'none' }, 'Sitz, Arme … festlegen')]; };
+const sollText = (e) => `Soll ${e.target ?? 12}${e.targetWeight != null ? ' × ' + fmtNum(e.targetWeight) + ' kg' : ''}`;
 const setupText = (setup) => setupList(setup).map((x) => `${x.name} ${x.value}`).join(' · ');
 
 function prefill() {
   const ex = byId(data.exercises, ui.exerciseId);
   if (!ex) return;
   const prev = setsFor(ex.id).at(-1);
-  target.value = prev?.target ?? ex.target ?? 12;
-  reps.value = target.value;
-  weight.value = prev ? prev.weight : (weight.value || 20);
+  reps.value = ex.target ?? 12;
+  weight.value = ex.targetWeight ?? (prev ? prev.weight : (weight.value || 20));
 }
 
 /* ---------- Training-Session ---------- */
@@ -147,13 +148,15 @@ function renderTraining() {
   $('#t-title').textContent = ex ? ex.name : 'Übung wählen';
   $('#t-kicker').textContent = ex ? `Satz ${today.length + 1}${dev ? ' · ' + dev.name : ''}` : 'Training';
   const prev = ex && setsFor(ex.id).at(-1);
-  $('#last-hint').textContent = prev ? `· letztes Mal ${fmtNum(prev.weight)} kg × ${prev.reps}` : '';
+  const tw = ex?.targetWeight;
+  $('#target-hint').textContent = ex ? `· Soll ${ex.target ?? 12}` : '';
+  $('#last-hint').textContent = [tw != null ? `· Soll ${fmtNum(tw)} kg` : '', prev ? `· zuletzt ${fmtNum(prev.weight)} kg × ${prev.reps}` : ''].filter(Boolean).join(' ');
   $('#setup-box').hidden = !ex;
   if (ex) {
     const list = setupList(ex.setup);
     $('#setup-vals').replaceChildren(...(list.length
       ? list.map((x) => h('span', { class: 'tag' }, x.name + ' ', h('b', {}, x.value)))
-      : [h('span', { class: 'none' }, 'Sitz, Arme … festhalten')]));
+      : [h('span', { class: 'none' }, 'Keine Einstellung. Unter „Übungen“ festlegen.')]));
   }
   $('#today-chips').replaceChildren(...today.map((s, i) => h('span', { class: 'chip' }, `S${i + 1}  ${s.reps} × ${fmtNum(s.weight)}`)));
   document.querySelectorAll('#wstep button').forEach((b) => b.classList.toggle('on', num(b.dataset.v) === ui.wstep));
@@ -161,13 +164,13 @@ function renderTraining() {
 
 document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
   const d = num(b.dataset.d);
-  const inp = { reps, target, weight }[b.dataset.step];
+  const inp = { reps, weight }[b.dataset.step];
   const step = b.dataset.step === 'weight' ? ui.wstep : 1;
   inp.value = fmtNum(Math.max(0, num(inp.value) + d * step)).replace(',', '.');
   if (navigator.vibrate) navigator.vibrate(8);
 }));
 document.querySelectorAll('#wstep button').forEach((b) => b.addEventListener('click', () => { ui.wstep = num(b.dataset.v); saveUi(); renderTraining(); }));
-[reps, target, weight].forEach((i) => i.addEventListener('focus', () => i.select()));
+[reps, weight].forEach((i) => i.addEventListener('focus', () => i.select()));
 
 $('#save-set').addEventListener('click', () => {
   const ex = byId(data.exercises, ui.exerciseId);
@@ -177,7 +180,7 @@ $('#save-set').addEventListener('click', () => {
   data.sets.push(touch({
     id: uid(), ts: now(), sessionId: ui.sessionId, deviceId: ex.deviceId, exerciseId: ex.id,
     device: dev?.name ?? '', exercise: ex.name,
-    target: Math.round(num(target.value)), reps: Math.round(num(reps.value)), weight: num(weight.value),
+    target: ex.target ?? 12, targetWeight: ex.targetWeight, reps: Math.round(num(reps.value)), weight: num(weight.value),
     setup: setupList(ex.setup).map((x) => ({ ...x })),
   }));
   saveData();
@@ -210,12 +213,14 @@ function pickExercise() {
   const list = alive(data.exercises).filter((e) => e.deviceId === ui.deviceId).sort((a, b) => a.name.localeCompare(b.name, 'de'));
   const f = field('Neue Übung', { placeholder: 'z. B. Sitzend', autocomplete: 'off' });
   const t = field('Soll-Wdh.', { type: 'number', inputmode: 'numeric', value: '12' });
+  const w = field('Soll-Gewicht (kg)', { type: 'number', inputmode: 'decimal', step: '0.5', placeholder: 'optional' });
   openSheet('Übung wählen',
-    list.map((e) => h('button', { class: 'opt' + (e.id === ui.exerciseId ? ' on' : ''), onclick: () => selectExercise(e.id) }, e.name, h('span', { class: 'sub' }, `Soll ${e.target ?? '–'}`))),
-    h('div', { class: 'grid2' }, f.el, t.el),
+    list.map((e) => h('button', { class: 'opt' + (e.id === ui.exerciseId ? ' on' : ''), onclick: () => selectExercise(e.id) }, e.name, h('span', { class: 'sub' }, sollText(e)))),
+    f.el, h('div', { class: 'grid2' }, t.el, w.el),
+    h('div', { class: 'note' }, 'Einstellungen wie Sitz oder Arme legst du danach unter „Übungen“ fest.'),
     h('button', { class: 'primary secondary', onclick: () => {
       const name = f.input.value.trim(); if (!name) return f.input.focus();
-      const e = touch({ id: uid(), deviceId: ui.deviceId, name, target: Math.round(num(t.input.value)) || 12 });
+      const e = touch({ id: uid(), deviceId: ui.deviceId, name, target: Math.round(num(t.input.value)) || 12, ...(w.input.value !== '' ? { targetWeight: num(w.input.value) } : {}) });
       data.exercises.push(e); saveData(); selectExercise(e.id);
     } }, 'Übung anlegen'));
 }
@@ -249,7 +254,6 @@ function editSetup(ex, after) {
       if (after) after();
     } }, 'Speichern'));
 }
-$('#setup-box').addEventListener('click', () => { const ex = byId(data.exercises, ui.exerciseId); if (ex) editSetup(ex); });
 
 /* ---------- Verlauf ---------- */
 function renderHistory() {
@@ -295,7 +299,7 @@ function renderManage() {
   box.replaceChildren(...devs.map((d) => h('div', { class: 'day' },
     h('button', { class: 'item day-head', onclick: () => editDevice(d) }, d.name, h('span', {}, 'bearbeiten')),
     alive(data.exercises).filter((e) => e.deviceId === d.id).sort((a, b) => a.name.localeCompare(b.name, 'de'))
-      .map((e) => h('button', { class: 'item', onclick: () => editExercise(e) }, h('div', {}, e.name, setupText(e.setup) ? h('div', { class: 'sub' }, setupText(e.setup)) : null), h('span', { class: 'sub' }, `Soll ${e.target ?? '–'}`))),
+      .map((e) => h('button', { class: 'item', onclick: () => editExercise(e) }, h('div', {}, e.name, setupText(e.setup) ? h('div', { class: 'sub' }, setupText(e.setup)) : null), h('span', { class: 'sub' }, sollText(e)))),
     h('button', { class: 'item accent', onclick: () => { ui.deviceId = d.id; saveUi(); pickExercise(); } }, '+ Übung hinzufügen'))));
 }
 function editDevice(d) {
@@ -311,10 +315,19 @@ function editDevice(d) {
 }
 function editExercise(e) {
   const f = field('Name', { value: e.name });
-  const t = field('Soll-Wiederholungen', { type: 'number', inputmode: 'numeric', value: e.target ?? 12 });
-  openSheet('Übung bearbeiten', f.el, t.el,
-    h('button', { class: 'primary secondary', onclick: () => editSetup(e) }, setupText(e.setup) ? `Einstellung: ${setupText(e.setup)}` : 'Einstellung festlegen (Sitz, Arme …)'),
-    h('button', { class: 'primary', onclick: () => { const n = f.input.value.trim(); if (!n) return; e.name = n; e.target = Math.round(num(t.input.value)); touch(e); saveData(); closeSheet(); render(); } }, 'Speichern'),
+  const t = field('Soll-Wdh.', { type: 'number', inputmode: 'numeric', value: e.target ?? 12 });
+  const w = field('Soll-Gewicht (kg)', { type: 'number', inputmode: 'decimal', step: '0.5', value: e.targetWeight ?? '', placeholder: 'optional' });
+  const apply = () => {
+    const n = f.input.value.trim(); if (!n) { f.input.focus(); return false; }
+    e.name = n; e.target = Math.round(num(t.input.value)) || 12;
+    if (w.input.value === '') delete e.targetWeight; else e.targetWeight = num(w.input.value);
+    touch(e); saveData(); return true;
+  };
+  openSheet('Übung bearbeiten', f.el, h('div', { class: 'grid2' }, t.el, w.el),
+    h('div', { class: 'group-label' }, 'Einstellung am Gerät'),
+    h('button', { class: 'setup', onclick: () => { if (apply()) editSetup(e, () => editExercise(e)); } },
+      h('span', { class: 'setup-vals' }, ...setupTags(e.setup)), h('span', { class: 'setup-edit' }, 'ändern')),
+    h('button', { class: 'primary', onclick: () => { if (apply()) { closeSheet(); render(); } } }, 'Speichern'),
     h('button', { class: 'primary danger', onclick: () => { if (!confirm(`„${e.name}“ löschen?`)) return; e.deleted = true; touch(e); saveData(); closeSheet(); render(); } }, 'Übung löschen'));
 }
 $('#add-device').addEventListener('click', pickDevice);

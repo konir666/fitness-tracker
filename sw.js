@@ -1,5 +1,5 @@
 // Offline-Cache für die App-Dateien. VERSION muss APP_VERSION in version.js entsprechen.
-const VERSION = 'ft-1.0.0';
+const VERSION = 'ft-1.1.0';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'version.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

@@ -114,3 +114,4 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .day-head .sess-title small { color: var(--muted); font-weight: 400; font-size: 13px; }
 
 .version { text-align: center; color: var(--muted); font-size: 12px; padding: 8px 0; }
+.group-label { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
