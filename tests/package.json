@@ -1,0 +1,7 @@
+{
+  "name": "fitness-tracker-tests",
+  "private": true,
+  "description": "Browser-Tests für die Fitness-Tracker-App (Headless Chrome im Handyformat)",
+  "scripts": { "test": "node --test --test-concurrency=1" },
+  "devDependencies": { "puppeteer-core": "^23.11.1" }
+}
