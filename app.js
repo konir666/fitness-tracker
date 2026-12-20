@@ -1,0 +1,352 @@
+'use strict';
+
+/* ---------- Speicher ---------- */
+const LS_DATA = 'ft-data', LS_SET = 'ft-settings', LS_UI = 'ft-ui';
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const empty = () => ({ version: 1, devices: [], exercises: [], sets: [] });
+
+let data = Object.assign(empty(), load(LS_DATA, {}));
+let settings = Object.assign({ token: '', repo: 'konir666/fitness-data', path: 'data.json' }, load(LS_SET, {}));
+let ui = Object.assign({ deviceId: null, exerciseId: null, wstep: 2.5 }, load(LS_UI, {}));
+let dirty = localStorage.getItem('ft-dirty') === '1';
+
+const saveData = (markDirty = true) => {
+  localStorage.setItem(LS_DATA, JSON.stringify(data));
+  if (markDirty) { dirty = true; localStorage.setItem('ft-dirty', '1'); scheduleSync(); }
+};
+const saveUi = () => localStorage.setItem(LS_UI, JSON.stringify(ui));
+const saveSettings = () => localStorage.setItem(LS_SET, JSON.stringify(settings));
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const now = () => new Date().toISOString();
+const alive = (arr) => arr.filter((x) => !x.deleted);
+const byId = (arr, id) => arr.find((x) => x.id === id && !x.deleted);
+const touch = (o) => { o.updatedAt = now(); return o; };
+
+/* ---------- DOM-Helfer ---------- */
+const $ = (s) => document.querySelector(s);
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return el;
+}
+const fmtNum = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 1800);
+}
+
+/* ---------- Navigation ---------- */
+let view = 'training';
+function show(v) {
+  view = v;
+  for (const s of document.querySelectorAll('.view')) s.hidden = s.id !== 'view-' + v;
+  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.view === v);
+  render();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
+
+/* ---------- Bottom-Sheet ---------- */
+function openSheet(title, ...content) {
+  $('#sheet-title').textContent = title;
+  $('#sheet-body').replaceChildren(...content.flat());
+  $('#sheet').hidden = $('#sheet-bg').hidden = false;
+}
+function closeSheet() { $('#sheet').hidden = $('#sheet-bg').hidden = true; }
+$('#sheet-close').addEventListener('click', closeSheet);
+$('#sheet-bg').addEventListener('click', closeSheet);
+
+function field(label, attrs) {
+  const input = h('input', attrs);
+  return { el: h('label', { class: 'field' }, label, input), input };
+}
+
+/* ---------- Training ---------- */
+const reps = $('#reps'), target = $('#target'), weight = $('#weight');
+
+function setsFor(exId) { return alive(data.sets).filter((s) => s.exerciseId === exId).sort((a, b) => a.ts.localeCompare(b.ts)); }
+const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
+
+function prefill() {
+  const ex = byId(data.exercises, ui.exerciseId);
+  if (!ex) return;
+  const prev = setsFor(ex.id).at(-1);
+  target.value = prev?.target ?? ex.target ?? 12;
+  reps.value = target.value;
+  weight.value = prev ? prev.weight : (weight.value || 20);
+}
+
+function renderTraining() {
+  const dev = byId(data.devices, ui.deviceId);
+  const ex = byId(data.exercises, ui.exerciseId);
+  $('#pick-device').replaceChildren(h('small', {}, 'Gerät'), dev ? dev.name : 'wählen');
+  $('#pick-exercise').replaceChildren(h('small', {}, 'Übung'), ex ? ex.name : 'wählen');
+  const today = ex ? setsFor(ex.id).filter((s) => isToday(s.ts)) : [];
+  $('#t-title').textContent = ex ? ex.name : 'Übung wählen';
+  $('#t-kicker').textContent = ex ? `Satz ${today.length + 1}${dev ? ' · ' + dev.name : ''}` : 'Training';
+  const prev = ex && setsFor(ex.id).at(-1);
+  $('#last-hint').textContent = prev ? `· letztes Mal ${fmtNum(prev.weight)} kg × ${prev.reps}` : '';
+  $('#today-chips').replaceChildren(...today.map((s, i) => h('span', { class: 'chip' }, `S${i + 1}  ${s.reps} × ${fmtNum(s.weight)}`)));
+  document.querySelectorAll('#wstep button').forEach((b) => b.classList.toggle('on', num(b.dataset.v) === ui.wstep));
+}
+
+document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
+  const d = num(b.dataset.d);
+  const inp = { reps, target, weight }[b.dataset.step];
+  const step = b.dataset.step === 'weight' ? ui.wstep : 1;
+  inp.value = fmtNum(Math.max(0, num(inp.value) + d * step)).replace(',', '.');
+  if (navigator.vibrate) navigator.vibrate(8);
+}));
+document.querySelectorAll('#wstep button').forEach((b) => b.addEventListener('click', () => { ui.wstep = num(b.dataset.v); saveUi(); renderTraining(); }));
+[reps, target, weight].forEach((i) => i.addEventListener('focus', () => i.select()));
+
+$('#save-set').addEventListener('click', () => {
+  const ex = byId(data.exercises, ui.exerciseId);
+  if (!ex) { pickExercise(); return; }
+  const dev = byId(data.devices, ex.deviceId);
+  data.sets.push(touch({
+    id: uid(), ts: now(), deviceId: ex.deviceId, exerciseId: ex.id,
+    device: dev?.name ?? '', exercise: ex.name,
+    target: Math.round(num(target.value)), reps: Math.round(num(reps.value)), weight: num(weight.value),
+  }));
+  saveData();
+  if (navigator.vibrate) navigator.vibrate(30);
+  toast('Satz gespeichert');
+  renderTraining();
+});
+
+function pickDevice() {
+  const list = alive(data.devices).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const f = field('Neues Gerät', { placeholder: 'z. B. Beinpresse', autocomplete: 'off' });
+  openSheet('Gerät wählen',
+    list.length ? list.map((d) => h('button', { class: 'opt' + (d.id === ui.deviceId ? ' on' : ''), onclick: () => selectDevice(d.id) }, d.name,
+      h('span', { class: 'sub' }, `${alive(data.exercises).filter((e) => e.deviceId === d.id).length} Übungen`))) : h('div', { class: 'note' }, 'Noch keine Geräte. Leg dein erstes an:'),
+    f.el,
+    h('button', { class: 'primary secondary', onclick: () => {
+      const name = f.input.value.trim(); if (!name) return f.input.focus();
+      const d = touch({ id: uid(), name }); data.devices.push(d); saveData(); selectDevice(d.id);
+    } }, 'Gerät anlegen'));
+}
+function selectDevice(id) {
+  ui.deviceId = id;
+  const exs = alive(data.exercises).filter((e) => e.deviceId === id);
+  if (!exs.some((e) => e.id === ui.exerciseId)) ui.exerciseId = exs.length === 1 ? exs[0].id : null;
+  saveUi(); closeSheet(); prefill(); render();
+  if (!ui.exerciseId) pickExercise();
+}
+function pickExercise() {
+  if (!byId(data.devices, ui.deviceId)) return pickDevice();
+  const list = alive(data.exercises).filter((e) => e.deviceId === ui.deviceId).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const f = field('Neue Übung', { placeholder: 'z. B. Sitzend', autocomplete: 'off' });
+  const t = field('Soll-Wdh.', { type: 'number', inputmode: 'numeric', value: '12' });
+  openSheet('Übung wählen',
+    list.map((e) => h('button', { class: 'opt' + (e.id === ui.exerciseId ? ' on' : ''), onclick: () => selectExercise(e.id) }, e.name, h('span', { class: 'sub' }, `Soll ${e.target ?? '–'}`))),
+    h('div', { class: 'grid2' }, f.el, t.el),
+    h('button', { class: 'primary secondary', onclick: () => {
+      const name = f.input.value.trim(); if (!name) return f.input.focus();
+      const e = touch({ id: uid(), deviceId: ui.deviceId, name, target: Math.round(num(t.input.value)) || 12 });
+      data.exercises.push(e); saveData(); selectExercise(e.id);
+    } }, 'Übung anlegen'));
+}
+function selectExercise(id) { ui.exerciseId = id; saveUi(); closeSheet(); prefill(); render(); }
+$('#pick-device').addEventListener('click', pickDevice);
+$('#pick-exercise').addEventListener('click', pickExercise);
+
+/* ---------- Verlauf ---------- */
+function renderHistory() {
+  const sets = alive(data.sets).sort((a, b) => b.ts.localeCompare(a.ts));
+  const box = $('#history-list');
+  if (!sets.length) return box.replaceChildren(h('div', { class: 'empty' }, 'Noch keine Sätze gespeichert.'));
+  const days = new Map();
+  for (const s of sets) { const k = new Date(s.ts).toDateString(); if (!days.has(k)) days.set(k, []); days.get(k).push(s); }
+  box.replaceChildren(...[...days.values()].map((list) => {
+    const d = new Date(list[0].ts);
+    const vol = list.reduce((a, s) => a + s.reps * s.weight, 0);
+    return h('div', { class: 'day' },
+      h('div', { class: 'day-head' }, d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }), h('span', {}, `${list.length} Sätze · ${fmtNum(vol)} kg`)),
+      list.map((s) => h('button', { class: 'item', onclick: () => editSet(s) },
+        h('div', {}, `${s.device ? s.device + ' · ' : ''}${s.exercise}`, h('div', { class: 'sub' }, new Date(s.ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))),
+        h('div', { class: 'val' + (s.reps < s.target ? ' miss' : '') }, `${s.reps}/${s.target} × ${fmtNum(s.weight)} kg`))));
+  }));
+}
+function editSet(s) {
+  const r = field('Ist', { type: 'number', inputmode: 'numeric', value: s.reps });
+  const t = field('Soll', { type: 'number', inputmode: 'numeric', value: s.target });
+  const w = field('Gewicht (kg)', { type: 'number', inputmode: 'decimal', step: '0.5', value: s.weight });
+  openSheet(`${s.exercise} bearbeiten`,
+    h('div', { class: 'grid2' }, r.el, t.el), w.el,
+    h('button', { class: 'primary', onclick: () => {
+      Object.assign(s, { reps: Math.round(num(r.input.value)), target: Math.round(num(t.input.value)), weight: num(w.input.value) });
+      touch(s); saveData(); closeSheet(); render(); toast('Gespeichert');
+    } }, 'Speichern'),
+    h('button', { class: 'primary danger', onclick: () => { if (confirm('Satz löschen?')) { s.deleted = true; touch(s); saveData(); closeSheet(); render(); toast('Gelöscht'); } } }, 'Satz löschen'));
+}
+
+/* ---------- Übungen verwalten ---------- */
+function renderManage() {
+  const devs = alive(data.devices).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const box = $('#manage-list');
+  if (!devs.length) return box.replaceChildren(h('div', { class: 'empty' }, 'Noch keine Geräte. Leg unten dein erstes Gerät an.'));
+  box.replaceChildren(...devs.map((d) => h('div', { class: 'day' },
+    h('button', { class: 'item day-head', onclick: () => editDevice(d) }, d.name, h('span', {}, 'bearbeiten')),
+    alive(data.exercises).filter((e) => e.deviceId === d.id).sort((a, b) => a.name.localeCompare(b.name, 'de'))
+      .map((e) => h('button', { class: 'item', onclick: () => editExercise(e) }, e.name, h('span', { class: 'sub' }, `Soll ${e.target ?? '–'}`))),
+    h('button', { class: 'item accent', onclick: () => { ui.deviceId = d.id; saveUi(); pickExercise(); } }, '+ Übung hinzufügen'))));
+}
+function editDevice(d) {
+  const f = field('Name', { value: d.name });
+  openSheet('Gerät bearbeiten', f.el,
+    h('button', { class: 'primary', onclick: () => { const n = f.input.value.trim(); if (!n) return; d.name = n; touch(d); saveData(); closeSheet(); render(); } }, 'Speichern'),
+    h('button', { class: 'primary danger', onclick: () => {
+      if (!confirm(`„${d.name}“ und seine Übungen löschen? Gespeicherte Sätze bleiben im Verlauf.`)) return;
+      d.deleted = true; touch(d);
+      data.exercises.filter((e) => e.deviceId === d.id).forEach((e) => { e.deleted = true; touch(e); });
+      saveData(); closeSheet(); render();
+    } }, 'Gerät löschen'));
+}
+function editExercise(e) {
+  const f = field('Name', { value: e.name });
+  const t = field('Soll-Wiederholungen', { type: 'number', inputmode: 'numeric', value: e.target ?? 12 });
+  openSheet('Übung bearbeiten', f.el, t.el,
+    h('button', { class: 'primary', onclick: () => { const n = f.input.value.trim(); if (!n) return; e.name = n; e.target = Math.round(num(t.input.value)); touch(e); saveData(); closeSheet(); render(); } }, 'Speichern'),
+    h('button', { class: 'primary danger', onclick: () => { if (!confirm(`„${e.name}“ löschen?`)) return; e.deleted = true; touch(e); saveData(); closeSheet(); render(); } }, 'Übung löschen'));
+}
+$('#add-device').addEventListener('click', pickDevice);
+
+/* ---------- Einstellungen ---------- */
+function openSettings() {
+  const tok = field('GitHub-Token', { type: 'password', value: settings.token, placeholder: 'github_pat_…', autocomplete: 'off' });
+  const repo = field('Daten-Repo', { value: settings.repo, autocomplete: 'off' });
+  const path = field('Datei', { value: settings.path, autocomplete: 'off' });
+  const status = h('div', { class: 'note' }, syncText());
+  openSheet('Einstellungen',
+    h('div', { class: 'note' }, 'Deine Sätze werden auf dem Handy gespeichert und mit einer JSON-Datei in deinem privaten GitHub-Repo abgeglichen. Dafür brauchst du einen „Fine-grained token“, der nur Zugriff auf das Daten-Repo hat (Repository permissions → Contents: Read and write). ',
+      h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener' }, 'Token erstellen')),
+    tok.el, repo.el, path.el, status,
+    h('button', { class: 'primary', onclick: async () => {
+      settings = { token: tok.input.value.trim(), repo: repo.input.value.trim(), path: path.input.value.trim() || 'data.json' };
+      saveSettings(); status.textContent = 'Synchronisiere …';
+      await sync(true); status.textContent = syncText();
+    } }, 'Speichern & synchronisieren'),
+    h('button', { class: 'primary secondary', onclick: exportData }, 'Daten als Datei exportieren'));
+}
+$('#open-settings').addEventListener('click', openSettings);
+$('#sync-badge').addEventListener('click', () => (settings.token ? sync(true) : openSettings()));
+
+function exportData() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  h('a', { href: url, download: `fitness-${new Date().toISOString().slice(0, 10)}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ---------- GitHub-Sync ---------- */
+let syncState = { status: 'idle', at: localStorage.getItem('ft-synced-at'), error: '' };
+function syncText() {
+  if (!settings.token) return 'Kein Token: Daten liegen nur auf diesem Handy.';
+  if (syncState.status === 'busy') return 'Synchronisiere …';
+  if (syncState.status === 'error') return 'Fehler: ' + syncState.error;
+  if (!navigator.onLine) return 'Offline: wird später hochgeladen.';
+  return syncState.at ? `Zuletzt synchronisiert: ${new Date(syncState.at).toLocaleString('de-DE')}` : 'Noch nicht synchronisiert.';
+}
+function renderBadge() {
+  const b = $('#sync-badge');
+  b.className = 'icon-btn';
+  if (!settings.token) { b.textContent = 'Nur lokal'; b.classList.add('warn'); }
+  else if (syncState.status === 'busy') b.textContent = 'Sync …';
+  else if (syncState.status === 'error') { b.textContent = 'Sync-Fehler'; b.classList.add('warn'); }
+  else if (dirty) { b.textContent = navigator.onLine ? 'Ausstehend' : 'Offline'; b.classList.add('warn'); }
+  else { b.textContent = 'Gesichert ✓'; b.classList.add('ok'); }
+}
+
+const b64enc = (str) => { const bytes = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+
+function merge(a, b) {
+  const out = empty();
+  for (const key of ['devices', 'exercises', 'sets']) {
+    const m = new Map();
+    for (const x of [...(a[key] || []), ...(b[key] || [])]) {
+      const cur = m.get(x.id);
+      if (!cur || (x.updatedAt || '') > (cur.updatedAt || '')) m.set(x.id, x);
+    }
+    out[key] = [...m.values()];
+  }
+  out.sets.sort((x, y) => x.ts.localeCompare(y.ts));
+  return out;
+}
+
+async function gh(method, url, body) {
+  const res = await fetch('https://api.github.com/repos/' + settings.repo + url, {
+    method, cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + settings.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 404 && method === 'GET') return null;
+  if (!res.ok) { const e = new Error(res.status === 401 ? 'Token ungültig' : res.status === 403 ? 'Kein Zugriff (Token-Rechte prüfen)' : `GitHub ${res.status}`); e.status = res.status; throw e; }
+  return res.json();
+}
+
+let syncing = null, syncTimer;
+function scheduleSync() { renderBadge(); clearTimeout(syncTimer); syncTimer = setTimeout(() => sync(), 1500); }
+
+async function sync(manual = false) {
+  if (!settings.token || !settings.repo) { renderBadge(); if (manual) openSettings(); return; }
+  if (!navigator.onLine) { renderBadge(); if (manual) toast('Offline – später erneut'); return; }
+  if (syncing) return syncing;
+  syncing = (async () => {
+    syncState.status = 'busy'; renderBadge();
+    const path = '/contents/' + settings.path.split('/').map(encodeURIComponent).join('/');
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const file = await gh('GET', path);
+        let remote = empty(), sha;
+        if (file) {
+          sha = file.sha;
+          let content = file.content;
+          if (!content && file.size > 0) content = (await gh('GET', '/git/blobs/' + file.sha)).content;
+          if (content) remote = Object.assign(empty(), JSON.parse(b64dec(content)));
+        }
+        const merged = merge(data, remote);
+        const text = JSON.stringify(merged, null, 1);
+        data = merged; saveData(false);
+        if (file && text === JSON.stringify(merge(remote, empty()), null, 1)) break; // nichts Neues
+        try {
+          const n = alive(merged.sets).length;
+          await gh('PUT', path, { message: `Training aktualisiert (${n} Sätze)`, content: b64enc(text + '\n'), ...(sha ? { sha } : {}) });
+          break;
+        } catch (e) { if (e.status === 409 || e.status === 422) continue; throw e; }
+      }
+      dirty = false; localStorage.setItem('ft-dirty', '0');
+      syncState = { status: 'ok', at: now(), error: '' }; localStorage.setItem('ft-synced-at', syncState.at);
+      if (manual) toast('Synchronisiert');
+    } catch (e) {
+      syncState.status = 'error'; syncState.error = e.message || 'Netzwerkfehler';
+      if (manual) toast('Sync fehlgeschlagen: ' + syncState.error);
+    } finally { syncing = null; render(); }
+  })();
+  return syncing;
+}
+window.addEventListener('online', () => sync());
+window.addEventListener('offline', renderBadge);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+
+/* ---------- Start ---------- */
+function render() {
+  renderBadge();
+  if (view === 'training') renderTraining();
+  else if (view === 'history') renderHistory();
+  else renderManage();
+}
+prefill();
+render();
+sync();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
