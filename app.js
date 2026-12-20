@@ -3,11 +3,11 @@
 /* ---------- Speicher ---------- */
 const LS_DATA = 'ft-data', LS_SET = 'ft-settings', LS_UI = 'ft-ui';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const empty = () => ({ version: 1, devices: [], exercises: [], sets: [] });
+const empty = () => ({ version: 1, devices: [], exercises: [], sets: [], sessions: [] });
 
 let data = Object.assign(empty(), load(LS_DATA, {}));
 let settings = Object.assign({ token: '', repo: 'konir666/fitness-data', path: 'data.json' }, load(LS_SET, {}));
-let ui = Object.assign({ deviceId: null, exerciseId: null, wstep: 2.5 }, load(LS_UI, {}));
+let ui = Object.assign({ deviceId: null, exerciseId: null, wstep: 2.5, sessionId: null }, load(LS_UI, {}));
 let dirty = localStorage.getItem('ft-dirty') === '1';
 
 const saveData = (markDirty = true) => {
@@ -87,12 +87,63 @@ function prefill() {
   weight.value = prev ? prev.weight : (weight.value || 20);
 }
 
+/* ---------- Training-Session ---------- */
+const activeSession = () => { const s = byId(data.sessions, ui.sessionId); return s && !s.endedAt ? s : null; };
+const sessionSets = (sid) => alive(data.sets).filter((x) => x.sessionId === sid).sort((a, b) => a.ts.localeCompare(b.ts));
+const volume = (list) => list.reduce((a, s) => a + s.reps * s.weight, 0);
+const fmtDur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`; };
+const nSets = (n) => `${n} ${n === 1 ? 'Satz' : 'Sätze'}`;
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+
+function startSession() {
+  const s = touch({ id: uid(), startedAt: now(), endedAt: null });
+  data.sessions.push(s); ui.sessionId = s.id; saveUi(); saveData(); prefill(); render();
+  if (!byId(data.exercises, ui.exerciseId)) pickDevice();
+}
+function endSession(auto = false) {
+  const s = activeSession(); if (!s) return;
+  const list = sessionSets(s.id);
+  if (!list.length) s.deleted = true;
+  s.endedAt = auto && list.length ? list.at(-1).ts : now();
+  touch(s); ui.sessionId = null; saveUi(); saveData();
+  if (!auto) { toast(list.length ? `Training beendet · ${nSets(list.length)} · ${fmtDur(new Date(s.endedAt) - new Date(s.startedAt))}` : 'Training verworfen (keine Sätze)'); show(list.length ? 'history' : 'training'); }
+}
+// Vergessen zu beenden? Nach 4 Stunden ohne neuen Satz automatisch abschließen.
+function autoEnd() {
+  const s = activeSession(); if (!s) return;
+  const last = sessionSets(s.id).at(-1)?.ts ?? s.startedAt;
+  if (Date.now() - new Date(last) > 4 * 3600e3) endSession(true);
+}
+$('#start-session').addEventListener('click', startSession);
+$('#end-session').addEventListener('click', () => {
+  const n = sessionSets(ui.sessionId).length;
+  if (confirm(n ? `Training mit ${n} Sätzen beenden?` : 'Training ohne Sätze beenden?')) endSession();
+});
+setInterval(() => { if (view === 'training' && activeSession()) renderSessionBar(); }, 30000);
+
+function renderSessionBar() {
+  const s = activeSession(); if (!s) return;
+  const list = sessionSets(s.id);
+  $('#t-session-stats').textContent = `${fmtDur(Date.now() - new Date(s.startedAt))} · ${nSets(list.length)} · ${fmtNum(volume(list))} kg`;
+}
+
 function renderTraining() {
+  const sess = activeSession();
+  $('#t-start').hidden = !!sess; $('#t-active').hidden = $('#t-session').hidden = !sess;
+  if (!sess) {
+    const last = alive(data.sessions).filter((x) => x.endedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+    const n = last ? sessionSets(last.id).length : 0;
+    $('#t-kicker').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    $('#t-title').textContent = 'Bereit?';
+    $('#t-start-last').textContent = last ? `Letztes Training: ${new Date(last.startedAt).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })} · ${nSets(n)}` : 'Starte dein erstes Training. Alle Sätze bis „Beenden“ landen gesammelt im Verlauf.';
+    return;
+  }
+  renderSessionBar();
   const dev = byId(data.devices, ui.deviceId);
   const ex = byId(data.exercises, ui.exerciseId);
   $('#pick-device').replaceChildren(h('small', {}, 'Gerät'), dev ? dev.name : 'wählen');
   $('#pick-exercise').replaceChildren(h('small', {}, 'Übung'), ex ? ex.name : 'wählen');
-  const today = ex ? setsFor(ex.id).filter((s) => isToday(s.ts)) : [];
+  const today = ex ? sessionSets(sess.id).filter((s) => s.exerciseId === ex.id) : [];
   $('#t-title').textContent = ex ? ex.name : 'Übung wählen';
   $('#t-kicker').textContent = ex ? `Satz ${today.length + 1}${dev ? ' · ' + dev.name : ''}` : 'Training';
   const prev = ex && setsFor(ex.id).at(-1);
@@ -121,9 +172,10 @@ document.querySelectorAll('#wstep button').forEach((b) => b.addEventListener('cl
 $('#save-set').addEventListener('click', () => {
   const ex = byId(data.exercises, ui.exerciseId);
   if (!ex) { pickExercise(); return; }
+  if (!activeSession()) { const s = touch({ id: uid(), startedAt: now(), endedAt: null }); data.sessions.push(s); ui.sessionId = s.id; saveUi(); }
   const dev = byId(data.devices, ex.deviceId);
   data.sets.push(touch({
-    id: uid(), ts: now(), deviceId: ex.deviceId, exerciseId: ex.id,
+    id: uid(), ts: now(), sessionId: ui.sessionId, deviceId: ex.deviceId, exerciseId: ex.id,
     device: dev?.name ?? '', exercise: ex.name,
     target: Math.round(num(target.value)), reps: Math.round(num(reps.value)), weight: num(weight.value),
     setup: setupList(ex.setup).map((x) => ({ ...x })),
@@ -204,13 +256,19 @@ function renderHistory() {
   const sets = alive(data.sets).sort((a, b) => b.ts.localeCompare(a.ts));
   const box = $('#history-list');
   if (!sets.length) return box.replaceChildren(h('div', { class: 'empty' }, 'Noch keine Sätze gespeichert.'));
-  const days = new Map();
-  for (const s of sets) { const k = new Date(s.ts).toDateString(); if (!days.has(k)) days.set(k, []); days.get(k).push(s); }
-  box.replaceChildren(...[...days.values()].map((list) => {
+  // Gruppen: ein Training (Session) oder, bei älteren Sätzen ohne Training, ein Tag
+  const groups = new Map();
+  for (const s of sets) {
+    const k = s.sessionId && byId(data.sessions, s.sessionId) ? 's:' + s.sessionId : 'd:' + new Date(s.ts).toDateString();
+    if (!groups.has(k)) groups.set(k, []); groups.get(k).push(s);
+  }
+  box.replaceChildren(...[...groups.entries()].map(([k, list]) => {
     const d = new Date(list[0].ts);
-    const vol = list.reduce((a, s) => a + s.reps * s.weight, 0);
+    const sess = k.startsWith('s:') ? byId(data.sessions, k.slice(2)) : null;
+    const date = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    const when = sess ? (sess.endedAt ? `${fmtTime(sess.startedAt)}–${fmtTime(sess.endedAt)} · ${fmtDur(new Date(sess.endedAt) - new Date(sess.startedAt))}` : `seit ${fmtTime(sess.startedAt)} · läuft`) : 'ohne Training';
     return h('div', { class: 'day' },
-      h('div', { class: 'day-head' }, d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }), h('span', {}, `${list.length} Sätze · ${fmtNum(vol)} kg`)),
+      h('div', { class: 'day-head' }, h('div', { class: 'sess-title' }, date, h('small', {}, when)), h('span', {}, `${nSets(list.length)} · ${fmtNum(volume(list))} kg`)),
       list.map((s) => h('button', { class: 'item', onclick: () => editSet(s) },
         h('div', {}, `${s.device ? s.device + ' · ' : ''}${s.exercise}`, h('div', { class: 'sub' }, new Date(s.ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + (setupText(s.setup) ? ' · ' + setupText(s.setup) : ''))),
         h('div', { class: 'val' + (s.reps < s.target ? ' miss' : '') }, `${s.reps}/${s.target} × ${fmtNum(s.weight)} kg`))));
@@ -311,7 +369,7 @@ const b64dec = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replac
 
 function merge(a, b) {
   const out = empty();
-  for (const key of ['devices', 'exercises', 'sets']) {
+  for (const key of ['devices', 'exercises', 'sets', 'sessions']) {
     const m = new Map();
     for (const x of [...(a[key] || []), ...(b[key] || [])]) {
       const cur = m.get(x.id);
@@ -376,7 +434,7 @@ async function sync(manual = false) {
 }
 window.addEventListener('online', () => sync());
 window.addEventListener('offline', renderBadge);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { autoEnd(); render(); sync(); } });
 
 /* ---------- Start ---------- */
 function render() {
@@ -385,6 +443,7 @@ function render() {
   else if (view === 'history') renderHistory();
   else renderManage();
 }
+autoEnd();
 prefill();
 render();
 sync();

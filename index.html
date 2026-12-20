@@ -22,6 +22,19 @@
     </div>
     <button class="icon-btn" id="sync-badge" aria-label="Synchronisieren"></button>
   </header>
+
+  <div class="start" id="t-start" hidden>
+    <div class="start-icon" aria-hidden="true"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/></svg></div>
+    <div class="start-text" id="t-start-last"></div>
+    <button class="primary big-start" id="start-session">Neues Training starten</button>
+  </div>
+
+  <div class="session-bar" id="t-session" hidden>
+    <div><div class="session-label">Training läuft</div><div class="session-stats" id="t-session-stats"></div></div>
+    <button class="ghost" id="end-session">Beenden</button>
+  </div>
+
+  <div class="active-wrap" id="t-active">
   <div class="row2">
     <button class="ghost" id="pick-device">Gerät wählen</button>
     <button class="ghost" id="pick-exercise">Übung wählen</button>
@@ -65,6 +78,7 @@
 
   <div class="chips" id="today-chips"></div>
   <button class="primary" id="save-set">Satz speichern</button>
+  </div>
 </section>
 
 <!-- VERLAUF -->
