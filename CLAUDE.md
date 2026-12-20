@@ -16,6 +16,12 @@ Die Version steht an drei Stellen, beide immer gleich ändern:
 
 Dazu einen Eintrag oben in `CHANGELOG.md`.
 
+## Tests
+
+- Vor jedem PR laufen lassen: `cd tests && npm install && npm test` (Headless Chrome im Handyformat, Chrome-Pfad notfalls über `CHROME_PATH`).
+- GitHub Actions führt sie bei jedem PR und jedem Push auf `main` aus (`.github/workflows/tests.yml`).
+- Neue Funktion → passenden Test in `tests/app.test.js` ergänzen.
+
 ## Sonst
 
 - Reines HTML/CSS/JS ohne Build-Schritt, Texte auf Deutsch, Dark-Gym-Design (siehe `style.css`).
