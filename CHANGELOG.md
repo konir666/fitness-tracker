@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1 – 20.12.2026
+- Updates kommen schneller aufs Handy: App fragt beim Öffnen nach einer neuen Version und lädt sich dann einmal neu (vorher bis zu 10 Minuten Browsercache)
+
 ## 1.1.0 – 20.12.2026
 - Soll-Wiederholungen, Soll-Gewicht und Einstellung (Sitz, Arme …) werden bei der Übung festgelegt (Tab „Übungen“)
 - Im Training werden diese Vorgaben nur angezeigt, eingetragen werden die Ist-Werte
