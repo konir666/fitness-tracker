@@ -329,6 +329,7 @@ function openSettings() {
     h('div', { class: 'note' }, 'Deine Sätze werden auf dem Handy gespeichert und mit einer JSON-Datei in deinem privaten GitHub-Repo abgeglichen. Dafür brauchst du einen „Fine-grained token“, der nur Zugriff auf das Daten-Repo hat (Repository permissions → Contents: Read and write). ',
       h('a', { href: 'https://github.com/settings/personal-access-tokens/new', target: '_blank', rel: 'noopener' }, 'Token erstellen')),
     tok.el, repo.el, path.el, status,
+    h('div', { class: 'note' }, `App-Version ${APP_VERSION}`),
     h('button', { class: 'primary', onclick: async () => {
       settings = { token: tok.input.value.trim(), repo: repo.input.value.trim(), path: path.input.value.trim() || 'data.json' };
       saveSettings(); status.textContent = 'Synchronisiere …';
@@ -443,6 +444,14 @@ function render() {
   else if (view === 'history') renderHistory();
   else renderManage();
 }
+/* ---------- Version ---------- */
+document.querySelectorAll('.version').forEach((el) => (el.textContent = `Version ${APP_VERSION}`));
+(function versionCheck() {
+  const seen = localStorage.getItem('ft-version');
+  if (seen && seen !== APP_VERSION) setTimeout(() => toast(`Aktualisiert auf Version ${APP_VERSION}`), 400);
+  localStorage.setItem('ft-version', APP_VERSION);
+})();
+
 autoEnd();
 prefill();
 render();
