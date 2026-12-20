@@ -84,3 +84,17 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 
 .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(16px + env(safe-area-inset-top)); background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 14px; font-weight: 600; z-index: 20; max-width: 90vw; text-align: center; }
 .toast[hidden] { display: none; }
+
+/* Geräte-Einstellung (Sitz, Arme …) */
+.setup { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); text-align: left; }
+.setup[hidden] { display: none; }
+.setup-label { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); flex: none; }
+.setup-vals { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.setup-vals .tag { padding: 4px 10px; border-radius: 8px; background: var(--btn); font-size: 15px; }
+.setup-vals .tag b { color: var(--accent); }
+.setup-vals .none { color: var(--muted); font-size: 14px; }
+.setup-edit { color: var(--accent); font-size: 14px; flex: none; }
+.setup-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 44px; gap: 8px; align-items: end; }
+.setup-row .del { height: 52px; border-radius: 12px; background: var(--btn); color: var(--danger); font-size: 18px; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick button { padding: 8px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 14px; color: var(--muted); }

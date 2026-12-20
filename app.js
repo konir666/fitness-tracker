@@ -75,6 +75,8 @@ const reps = $('#reps'), target = $('#target'), weight = $('#weight');
 
 function setsFor(exId) { return alive(data.sets).filter((s) => s.exerciseId === exId).sort((a, b) => a.ts.localeCompare(b.ts)); }
 const isToday = (iso) => new Date(iso).toDateString() === new Date().toDateString();
+const setupList = (setup) => (setup || []).filter((x) => x.name);
+const setupText = (setup) => setupList(setup).map((x) => `${x.name} ${x.value}`).join(' · ');
 
 function prefill() {
   const ex = byId(data.exercises, ui.exerciseId);
@@ -95,6 +97,13 @@ function renderTraining() {
   $('#t-kicker').textContent = ex ? `Satz ${today.length + 1}${dev ? ' · ' + dev.name : ''}` : 'Training';
   const prev = ex && setsFor(ex.id).at(-1);
   $('#last-hint').textContent = prev ? `· letztes Mal ${fmtNum(prev.weight)} kg × ${prev.reps}` : '';
+  $('#setup-box').hidden = !ex;
+  if (ex) {
+    const list = setupList(ex.setup);
+    $('#setup-vals').replaceChildren(...(list.length
+      ? list.map((x) => h('span', { class: 'tag' }, x.name + ' ', h('b', {}, x.value)))
+      : [h('span', { class: 'none' }, 'Sitz, Arme … festhalten')]));
+  }
   $('#today-chips').replaceChildren(...today.map((s, i) => h('span', { class: 'chip' }, `S${i + 1}  ${s.reps} × ${fmtNum(s.weight)}`)));
   document.querySelectorAll('#wstep button').forEach((b) => b.classList.toggle('on', num(b.dataset.v) === ui.wstep));
 }
@@ -117,6 +126,7 @@ $('#save-set').addEventListener('click', () => {
     id: uid(), ts: now(), deviceId: ex.deviceId, exerciseId: ex.id,
     device: dev?.name ?? '', exercise: ex.name,
     target: Math.round(num(target.value)), reps: Math.round(num(reps.value)), weight: num(weight.value),
+    setup: setupList(ex.setup).map((x) => ({ ...x })),
   }));
   saveData();
   if (navigator.vibrate) navigator.vibrate(30);
@@ -161,6 +171,34 @@ function selectExercise(id) { ui.exerciseId = id; saveUi(); closeSheet(); prefil
 $('#pick-device').addEventListener('click', pickDevice);
 $('#pick-exercise').addEventListener('click', pickExercise);
 
+/* ---------- Geräte-Einstellung (Sitz, Arme …) ---------- */
+function editSetup(ex, after) {
+  let rows = setupList(ex.setup).map((x) => ({ ...x }));
+  if (!rows.length) rows.push({ name: 'Sitz', value: '' });
+  const box = h('div', { class: 'list' });
+  const draw = () => box.replaceChildren(...rows.map((r, i) => {
+    const n = field(i ? '' : 'Was', { value: r.name, placeholder: 'z. B. Sitz', autocomplete: 'off' });
+    const v = field(i ? '' : 'Stufe', { value: r.value, placeholder: 'z. B. 4', autocomplete: 'off' });
+    n.input.addEventListener('input', () => (r.name = n.input.value));
+    v.input.addEventListener('input', () => (r.value = v.input.value));
+    return h('div', { class: 'setup-row' }, n.el, v.el,
+      h('button', { class: 'del', 'aria-label': 'Zeile entfernen', onclick: () => { rows.splice(i, 1); draw(); } }, '✕'));
+  }));
+  const add = (name = '') => { rows.push({ name, value: '' }); draw(); const ins = box.querySelectorAll('input'); ins[ins.length - (name ? 1 : 2)]?.focus(); };
+  draw();
+  openSheet(`Einstellung: ${ex.name}`,
+    h('div', { class: 'note' }, 'Wie das Gerät für diese Übung eingestellt ist. Wird bei jedem Satz mitgespeichert.'),
+    box,
+    h('div', { class: 'quick' }, ['Sitz', 'Rückenlehne', 'Arme', 'Beine', 'Polster', 'Griff'].map((q) => h('button', { onclick: () => add(q) }, '+ ' + q)),
+      h('button', { onclick: () => add() }, '+ Eigene')),
+    h('button', { class: 'primary', onclick: () => {
+      ex.setup = rows.map((r) => ({ name: r.name.trim(), value: r.value.trim() })).filter((r) => r.name);
+      touch(ex); saveData(); closeSheet(); render(); toast('Einstellung gespeichert');
+      if (after) after();
+    } }, 'Speichern'));
+}
+$('#setup-box').addEventListener('click', () => { const ex = byId(data.exercises, ui.exerciseId); if (ex) editSetup(ex); });
+
 /* ---------- Verlauf ---------- */
 function renderHistory() {
   const sets = alive(data.sets).sort((a, b) => b.ts.localeCompare(a.ts));
@@ -174,7 +212,7 @@ function renderHistory() {
     return h('div', { class: 'day' },
       h('div', { class: 'day-head' }, d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }), h('span', {}, `${list.length} Sätze · ${fmtNum(vol)} kg`)),
       list.map((s) => h('button', { class: 'item', onclick: () => editSet(s) },
-        h('div', {}, `${s.device ? s.device + ' · ' : ''}${s.exercise}`, h('div', { class: 'sub' }, new Date(s.ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }))),
+        h('div', {}, `${s.device ? s.device + ' · ' : ''}${s.exercise}`, h('div', { class: 'sub' }, new Date(s.ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + (setupText(s.setup) ? ' · ' + setupText(s.setup) : ''))),
         h('div', { class: 'val' + (s.reps < s.target ? ' miss' : '') }, `${s.reps}/${s.target} × ${fmtNum(s.weight)} kg`))));
   }));
 }
@@ -199,7 +237,7 @@ function renderManage() {
   box.replaceChildren(...devs.map((d) => h('div', { class: 'day' },
     h('button', { class: 'item day-head', onclick: () => editDevice(d) }, d.name, h('span', {}, 'bearbeiten')),
     alive(data.exercises).filter((e) => e.deviceId === d.id).sort((a, b) => a.name.localeCompare(b.name, 'de'))
-      .map((e) => h('button', { class: 'item', onclick: () => editExercise(e) }, e.name, h('span', { class: 'sub' }, `Soll ${e.target ?? '–'}`))),
+      .map((e) => h('button', { class: 'item', onclick: () => editExercise(e) }, h('div', {}, e.name, setupText(e.setup) ? h('div', { class: 'sub' }, setupText(e.setup)) : null), h('span', { class: 'sub' }, `Soll ${e.target ?? '–'}`))),
     h('button', { class: 'item accent', onclick: () => { ui.deviceId = d.id; saveUi(); pickExercise(); } }, '+ Übung hinzufügen'))));
 }
 function editDevice(d) {
@@ -217,6 +255,7 @@ function editExercise(e) {
   const f = field('Name', { value: e.name });
   const t = field('Soll-Wiederholungen', { type: 'number', inputmode: 'numeric', value: e.target ?? 12 });
   openSheet('Übung bearbeiten', f.el, t.el,
+    h('button', { class: 'primary secondary', onclick: () => editSetup(e) }, setupText(e.setup) ? `Einstellung: ${setupText(e.setup)}` : 'Einstellung festlegen (Sitz, Arme …)'),
     h('button', { class: 'primary', onclick: () => { const n = f.input.value.trim(); if (!n) return; e.name = n; e.target = Math.round(num(t.input.value)); touch(e); saveData(); closeSheet(); render(); } }, 'Speichern'),
     h('button', { class: 'primary danger', onclick: () => { if (!confirm(`„${e.name}“ löschen?`)) return; e.deleted = true; touch(e); saveData(); closeSheet(); render(); } }, 'Übung löschen'));
 }
