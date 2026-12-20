@@ -92,14 +92,16 @@ test('Soll-Werte und Einstellung werden bei der Übung gepflegt und im Training 
   await click(page, '.tabs button[data-view="manage"]'); await wait(100);
   await page.evaluate(() => [...document.querySelectorAll('#manage-list .item')].find((b) => b.textContent.includes('Sitzend')).click()); await wait(100);
   const ins = await page.$$('#sheet-body input');
-  await ins[1].evaluate((e) => { e.value = '10'; });
-  await ins[2].evaluate((e) => { e.value = '62.5'; });
+  await ins[1].evaluate((e) => { e.value = '4'; });   // Sätze
+  await ins[2].evaluate((e) => { e.value = '10'; });  // Wdh.
+  await ins[3].evaluate((e) => { e.value = '62.5'; }); // kg
   await click(page, '#sheet-body button.setup'); await wait(100);
   await page.$$eval('#sheet-body .setup-row input', (i) => { i[1].value = '4'; i[1].dispatchEvent(new Event('input')); });
   await clickText(page, '#sheet-body button', 'Speichern'); await wait(150);
   await clickText(page, '#sheet-body button', 'Speichern'); await wait(150);
 
   const ex = await page.evaluate(() => data.exercises[0]);
+  assert.equal(ex.targetSets, 4);
   assert.equal(ex.target, 10);
   assert.equal(ex.targetWeight, 62.5);
   assert.deepEqual(ex.setup, [{ name: 'Sitz', value: '4' }]);
@@ -107,9 +109,23 @@ test('Soll-Werte und Einstellung werden bei der Übung gepflegt und im Training 
   await click(page, '.tabs button[data-view="training"]'); await wait(100);
   assert.equal(await page.$eval('#setup-box', (e) => e.tagName), 'DIV', 'Vorgabe ist nicht klickbar');
   assert.match(await page.$eval('#setup-vals', (e) => e.textContent), /Sitz\s*4/);
-  assert.match(await page.$eval('#target-hint', (e) => e.textContent), /Soll 10/);
+  assert.match(await page.$eval('#target-hint', (e) => e.textContent), /Soll 4 × 10/);
   assert.match(await page.$eval('#last-hint', (e) => e.textContent), /Soll 62,5 kg/);
   assert.equal(await page.$('#target'), null, 'kein Soll-Eingabefeld im Training');
+});
+
+test('Anzahl Sätze: „Satz x von y“ und Meldung, wenn alle geschafft', async () => {
+  await open();
+  await startTrainingWith(page);
+  const kicker = () => page.$eval('#t-kicker', (e) => e.textContent);
+  assert.match(await kicker(), /^Satz 1 von 3/, 'Standard 3 Sätze');
+  await click(page, '#save-set'); await wait(50);
+  assert.match(await kicker(), /^Satz 2 von 3/);
+  assert.match(await page.$eval('#toast', (e) => e.textContent), /Satz 1 von 3 gespeichert/);
+  await click(page, '#save-set'); await click(page, '#save-set'); await wait(50);
+  assert.match(await kicker(), /^Alle 3 Sätze geschafft/);
+  assert.match(await page.$eval('#toast', (e) => e.textContent), /Übung geschafft/);
+  assert.equal(await page.evaluate(() => data.sets[0].targetSets), 3, 'Soll-Sätze im Satz gespeichert');
 });
 
 /* ---------- Sync mit GitHub ---------- */
