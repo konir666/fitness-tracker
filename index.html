@@ -41,24 +41,17 @@
     <button class="ghost" id="pick-exercise">Übung wählen</button>
   </div>
 
-  <button class="setup" id="setup-box" hidden>
-    <span class="setup-label">Einstellung</span>
+  <div class="setup" id="setup-box" hidden>
+    <span class="setup-label">Vorgabe</span>
     <span class="setup-vals" id="setup-vals"></span>
-    <span class="setup-edit">ändern</span>
-  </button>
+  </div>
 
   <div class="panel">
-    <div class="label">Wiederholungen</div>
+    <div class="label">Wiederholungen <span class="accent" id="target-hint"></span></div>
     <div class="stepper">
       <button class="step minus" data-step="reps" data-d="-1" aria-label="Wiederholungen weniger">–</button>
       <input class="big" id="reps" type="number" inputmode="numeric" min="0" step="1" value="10" aria-label="Wiederholungen Ist">
       <button class="step plus" data-step="reps" data-d="1" aria-label="Wiederholungen mehr">+</button>
-    </div>
-    <div class="soll">
-      <span>Soll</span>
-      <button class="mini" data-step="target" data-d="-1" aria-label="Soll weniger">–</button>
-      <input id="target" type="number" inputmode="numeric" min="0" step="1" value="12" aria-label="Wiederholungen Soll">
-      <button class="mini" data-step="target" data-d="1" aria-label="Soll mehr">+</button>
     </div>
   </div>
 
